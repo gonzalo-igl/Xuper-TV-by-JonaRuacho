@@ -42,6 +42,9 @@ automatica si una solicitud por proxy falla antes de terminar el plazo.
 2. Instala Python y [pproxy](https://github.com/qwj/python-proxy) en ese equipo:
    `python3 -m pip install pproxy`. Inicia un proxy en la interfaz LAN elegida,
    sustituyendo la IP por la del equipo: `pproxy -l socks5://192.168.1.10:1080`.
+   Con Python 3.14, la version probada de pproxy fallo al crear el bucle de
+   eventos. Si aparece ese error, prueba este comando alternativo:
+   `python3 -c 'import asyncio; asyncio.set_event_loop(asyncio.new_event_loop()); from pproxy.server import main; main()' -l socks5://192.168.1.10:1080`.
    Permite ese puerto en el firewall solo desde la IP local de la Switch. El
    proxy no tiene autenticacion: no lo expongas a Internet ni a redes ajenas.
    Confirma que la VPN permita recibir conexiones desde la LAN y que el trafico
