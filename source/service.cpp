@@ -3,6 +3,7 @@
 #include "ranger_codec.hpp"
 #include "trace.hpp"
 #include "installation.hpp"
+#include "temporary_proxy.hpp"
 #include <curl/curl.h>
 #define JSON_NOEXCEPTION 1
 #include "json.hpp"
@@ -45,6 +46,11 @@ static bool request(const std::string& url,const std::string* post,const Json& c
     if(!valid_source(url)||(url.rfind("https://",0)!=0&&!(resolver&&url.rfind("http://",0)==0))){error="El adaptador requiere HTTPS valido.";return false;}
     if(resolver)trace(url.rfind("https://",0)==0?"ranger:transport_https":"ranger:transport_http");
     CURL* curl=curl_easy_init();if(!curl){error="No se pudo iniciar HTTP.";return false;}
+    const std::string proxy=temporary_proxy.active_address();
+    if(!proxy.empty()) {
+        curl_easy_setopt(curl,CURLOPT_PROXY,proxy.c_str());
+        curl_easy_setopt(curl,CURLOPT_NOPROXY,"");
+    }
     Buffer response;curl_slist* headers=nullptr;
     curl_easy_setopt(curl,CURLOPT_URL,url.c_str());
     curl_easy_setopt(curl,CURLOPT_ACCEPT_ENCODING,"");

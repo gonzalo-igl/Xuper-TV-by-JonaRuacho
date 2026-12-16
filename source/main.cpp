@@ -3,6 +3,9 @@
 #include "service.hpp"
 #include "view.hpp"
 #include "trace.hpp"
+#include "temporary_proxy.hpp"
+#define JSON_NOEXCEPTION 1
+#include "json.hpp"
 #include <fstream>
 #include <cstdio>
 #include <algorithm>
@@ -61,6 +64,22 @@ int main(int argc,char** argv){
 #endif
     std::ifstream input(path);xs::Catalog catalog=xs::read_m3u(input);
     std::string status="Conectando...";
+    {
+#ifdef __SWITCH__
+        std::ifstream proxy_file("sdmc:/switch/xuperswitch/proxy.json");
+#else
+        std::ifstream proxy_file("proxy.json");
+#endif
+        if(proxy_file){
+            auto config=nlohmann::json::parse(proxy_file,nullptr,false);
+            if(config.is_object() && config.contains("proxy") && config["proxy"].is_string() &&
+               config.contains("segundos") && config["segundos"].is_number_integer()) {
+                const auto duration=config["segundos"].get<long long>();
+                if(duration>=1 && duration<=600 && xs::temporary_proxy.configure(config["proxy"].get<std::string>(),static_cast<int>(duration)))
+                    xs::temporary_proxy.start();
+            }
+        }
+    }
     if(!input.is_open())status="No se pudo abrir catalog.m3u.";
     xs::View view;std::string error;
     if(!view.open(error)){xs::trace("main:view_failed");std::fprintf(stderr,"Pantalla: %s\n",error.c_str());
@@ -111,8 +130,10 @@ int main(int argc,char** argv){
         if(!appletMainLoop())break;
 #endif
         if(view.poll_images())redraw=true;
-        if(redraw){view.favorite=!catalog.entries.empty()&&saved.contains(catalog.entries[std::min(selected,catalog.entries.size()-1)]);if(donating)view.donation();else view.draw(catalog,selected,status,full_memory);redraw=false;}
-        bool up=false,down=false,left=false,right=false,play=false,reload=false,login=autoload,search=false,back=false,next=false,previous=false,toggle_favorite=false;int nav_action=-1;autoload=false;SDL_Event event;
+        static bool proxy_was_active=false;const bool proxy_active=!xs::temporary_proxy.active_address().empty();
+        if(proxy_active!=proxy_was_active){proxy_was_active=proxy_active;redraw=true;}
+        if(redraw){view.favorite=!catalog.entries.empty()&&saved.contains(catalog.entries[std::min(selected,catalog.entries.size()-1)]);if(donating)view.donation();else view.draw(catalog,selected,(proxy_active?"Proxy activo (VPN externa no verificada) | ":"Proxy inactivo | ")+status,full_memory);redraw=false;}
+        bool up=false,down=false,left=false,right=false,play=false,reload=false,login=autoload,search=false,back=false,next=false,previous=false,toggle_favorite=false,toggle_proxy=false;int nav_action=-1;autoload=false;SDL_Event event;
         while(SDL_PollEvent(&event)){
             if(event.type==SDL_QUIT)running=false;
             if(event.type==SDL_WINDOWEVENT)redraw=true;
@@ -135,6 +156,7 @@ int main(int argc,char** argv){
                     case SDLK_x:search=true;break;
                     case SDLK_l:reload=true;break;
                     case SDLK_y:login=true;break;
+                    case SDLK_v:toggle_proxy=true;break;
                     case SDLK_b:back=true;break;
                     case SDLK_PAGEDOWN:next=true;break;
                     case SDLK_PAGEUP:previous=true;break;
@@ -149,9 +171,16 @@ int main(int argc,char** argv){
         toggle_favorite|=(buttons&HidNpadButton_StickR)!=0;if(buttons&HidNpadButton_Minus)nav_action=5;
         play|=(buttons&HidNpadButton_A)!=0;reload|=(buttons&HidNpadButton_ZL)!=0;search|=(buttons&HidNpadButton_X)!=0;
         login|=(buttons&HidNpadButton_Y)!=0;
+        toggle_proxy|=(buttons&HidNpadButton_ZR)!=0;
         back|=(buttons&HidNpadButton_B)!=0;
         next|=(buttons&HidNpadButton_R)!=0;previous|=(buttons&HidNpadButton_L)!=0;
 #endif
+        if(toggle_proxy){
+            if(!xs::temporary_proxy.active_address().empty()){xs::temporary_proxy.stop();status="Proxy desactivado para nuevas solicitudes.";}
+            else if(xs::temporary_proxy.start())status="Proxy activado temporalmente. Conexion VPN externa no verificada.";
+            else status="Configura proxy.json antes de activar el proxy.";
+            redraw=true;
+        }
         if(donating){if(back||play||login){donating=false;redraw=true;}SDL_Delay(10);continue;}
         if(view.nav_focus>=0){
             if(up){view.nav_focus=(view.nav_focus+5)%6;redraw=true;}if(down){view.nav_focus=(view.nav_focus+1)%6;redraw=true;}

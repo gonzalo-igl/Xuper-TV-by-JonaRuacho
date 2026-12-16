@@ -20,6 +20,7 @@
 service*.json
 !service.example.json
 device_state.json
+proxy.json
 playback_state.json
 library_state.json
 subtitle_cache.srt

@@ -1,9 +1,14 @@
 CXX ?= g++
+.DEFAULT_GOAL := test
 CXXFLAGS := -std=c++17 -O2 -Wall -Wextra -Werror -Iinclude -Iinclude/vendor
 MBEDTLS_CFLAGS ?=
 MBEDTLS_LIBS ?= -lmbedcrypto
 CURL_CFLAGS ?=
 CURL_LIBS ?= -lcurl
+test-proxy:
+	@mkdir -p build-host
+	$(CXX) $(CXXFLAGS) tests/temporary_proxy_test.cpp -pthread -o build-host/temporary_proxy_test
+	./build-host/temporary_proxy_test
 .PHONY: test test-service test-ranger test-state player clean
 test:
 	@mkdir -p build-host
