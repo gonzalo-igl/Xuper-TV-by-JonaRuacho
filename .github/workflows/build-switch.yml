@@ -12,8 +12,9 @@ jobs:
       - name: Instalar dependencias de Switch
         shell: bash
         run: |
-          dkp-pacman -Sy --noconfirm
-          dkp-pacman -S --noconfirm --needed switch-sdl2 switch-sdl2_ttf switch-curl switch-mbedtls switch-libpng switch-libjpeg-turbo switch-libwebp
+          retry() { for n in 1 2 3 4; do "$@" && return 0; echo "intento $n fallido: $*"; sleep $((n*30)); done; return 1; }
+          retry dkp-pacman -Sy --noconfirm
+          retry dkp-pacman -S --noconfirm --needed switch-sdl2 switch-sdl2_ttf switch-curl switch-mbedtls switch-libpng switch-libjpeg-turbo switch-libwebp
           curl -fL https://github.com/xfangfang/wiliwili/releases/download/v0.1.0/switch-ffmpeg-7.1-1-any.pkg.tar.zst -o /tmp/switch-ffmpeg.pkg.tar.zst
           curl -fL https://github.com/xfangfang/wiliwili/releases/download/v0.1.0/switch-libmpv-0.36.0-3-any.pkg.tar.zst -o /tmp/switch-libmpv.pkg.tar.zst
           echo '993e8ce950cf43040f1c213daf66c6dd4cd7e89d731ea6239856a76b40d65fa6  /tmp/switch-ffmpeg.pkg.tar.zst' | sha256sum -c -
