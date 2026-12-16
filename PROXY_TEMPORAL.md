@@ -58,7 +58,10 @@ siguiente solicitud ya va directa (ZR la reactiva).
    el resto de `switch/xuperswitch` de tu instalacion actual.
 2. Obten `xuperswitch.nro` de una ejecucion exitosa de la accion
    «Compilar paquete para Switch» (artefacto) o compilando segun [BUILD.md](BUILD.md).
-   **Hasta que esa accion termine bien y lo pruebes en tu consola, no hay NRO validado.**
+   La rama `proxy-temporal` compilo correctamente en esa accion (ejecucion
+   [49908477477](https://github.com/gonzalo-igl/Xuper-TV-by-JonaRuacho/actions/runs/49908477477),
+   artefacto `Xuper-TV-0.14.1-Switch`, commit `a9070f8`). **Compilar no es probar:
+   el NRO no se ha ejecutado en una consola.**
 3. Copia el NRO a `switch/xuperswitch/xuperswitch.nro` (una instalacion nueva
    tambien necesita [packaging/runtime](packaging/runtime/switch/xuperswitch/);
    ver [INSTALAR.md](INSTALAR.md)).
