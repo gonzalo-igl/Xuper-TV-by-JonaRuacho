@@ -1,0 +1,29 @@
+# SIN PROBAR EN ESTE PROYECTO. Plantilla de pasarela VPN -> proxy HTTP para la LAN
+# usando gluetun (https://github.com/qdm12/gluetun). Requiere una cuenta/clave de
+# un proveedor que gluetun soporte y que TE de acceso a la ubicacion deseada;
+# muchos planes gratuitos no permiten clientes de terceros ni eligen pais.
+# Rellena .env (no lo subas a Git). Mientras el contenedor este parado, no hay
+# proxy ni VPN; basta `docker compose down` para volver a la conexion normal.
+#
+#   cp .env.example .env   # y edita
+#   docker compose up -d
+#   curl -x http://IP_DEL_EQUIPO:8888 https://ipinfo.io/country
+services:
+  gluetun:
+    image: qmcgaw/gluetun:v3
+    cap_add: [NET_ADMIN]
+    devices: ["/dev/net/tun:/dev/net/tun"]
+    environment:
+      - VPN_SERVICE_PROVIDER=${VPN_SERVICE_PROVIDER}
+      - VPN_TYPE=${VPN_TYPE:-wireguard}
+      - WIREGUARD_PRIVATE_KEY=${WIREGUARD_PRIVATE_KEY:-}
+      - OPENVPN_USER=${OPENVPN_USER:-}
+      - OPENVPN_PASSWORD=${OPENVPN_PASSWORD:-}
+      - SERVER_COUNTRIES=${SERVER_COUNTRIES:-Brazil}
+      - HTTPPROXY=on
+      - HTTPPROXY_LISTENING_ADDRESS=:8888
+      - HTTPPROXY_LOG=off
+      - FIREWALL_INPUT_PORTS=8888
+    # Publica solo en la IP LAN del equipo, no en todas las interfaces.
+    ports: ["${LAN_IP}:8888:8888/tcp"]
+    restart: "no"

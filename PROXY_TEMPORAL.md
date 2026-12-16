@@ -1,75 +1,106 @@
 # Proxy temporal para las solicitudes del servicio (experimental)
 
-Este fork enruta las nuevas solicitudes de `service.cpp` por un proxy HTTP o
-SOCKS5 durante 90 segundos desde que arranca la aplicacion. Despues, las nuevas
-solicitudes usan la ruta normal de la consola. ZR en el menu activa otros 90
-segundos o lo desactiva; en la version de escritorio se usa V. La interfaz dice
-«Proxy activo» cuando esta seleccionada esa ruta; no comprueba si el proxy
-responde, si hay una VPN ni la ubicacion de salida. Una solicitud que ya empezo
-puede seguir usando el proxy despues de vencer el plazo.
+## Que hace y que NO hace
 
-**No es un cliente VPN.** Se necesita un proxy aparte, en la red local, cuyo
-equipo salga a Internet por una VPN ya conectada. El reproductor libmpv, las
-imagenes y otros servicios de la consola no pasan por este proxy. Puede que el
-proveedor requiera la VPN durante mas tiempo o para reproducir video. Este fork
-no modifica licencias ni autorizaciones del servidor. No hay reconexion directa
-automatica si una solicitud por proxy falla antes de terminar el plazo.
+- **Hace:** durante una ventana corta (por defecto 90 s) envia las *nuevas
+  solicitudes de `service.cpp`* (acceso, catalogo, resolucion de fuente,
+  subtitulos) por un proxy HTTP o SOCKS5 que tu pones en la red local. Antes de
+  usarlo **comprueba el pais de salida real** consultando un servicio de
+  geolocalizacion *a traves* del proxy, y solo entonces empieza a contar la ventana.
+- **No hace:** no es un cliente VPN, no conecta ni desconecta ninguna VPN, no
+  controla la VPN de tu router o PC. El reproductor (libmpv), las portadas y los
+  demas servicios de la consola **no** pasan por el proxy. El tramo
+  Switch -> proxy no va cifrado por el proxy (HTTPS sigue protegido de extremo a
+  extremo; el resolvedor de CDN puede usar HTTP).
+- Una VPN que sigas teniendo activa tras la ventana **sigue activa**: apagala tu
+  en el equipo donde corre. Que el contenido siga reproduciendose despues de
+  volver a la conexion directa depende del proveedor; no esta verificado.
+
+## Estados en pantalla (barra inferior)
+
+| Mensaje | Significado | Solicitudes nuevas |
+|---|---|---|
+| (vacio) | Sin `proxy.json` | Ruta normal |
+| `proxy.json INVALIDO` | Archivo mal formado o valores no admitidos | Ruta normal |
+| `Proxy: comprobando salida...` | Consultando el pais a traves del proxy | **Bloqueadas** (nada sale directo; la carga automatica espera) |
+| `Proxy OK, salida XX, N s` | Pais verificado; cuenta atras | Por el proxy |
+| `Proxy FALLO (motivo)` | Proxy caido, respuesta invalida o pais no permitido | **Bloqueadas** (o directas si `si_falla` es `directo`) |
+| `Proxy vencido: conexion directa` | Termino la ventana | Ruta normal |
+| `Proxy apagado: conexion directa` | Lo apagaste con ZR | Ruta normal |
+
+**Controles:** ZR (en escritorio, V) = apagar si esta activo o comprobando;
+reintentar/reactivar en cualquier otro estado. "OK" significa que una consulta
+real salio por el proxy hacia el pais mostrado; no prueba que tu servicio
+funcione ni que libmpv use esa ruta. Una solicitud que ya empezo puede terminar
+despues de vencer la ventana. Si la ventana vence durante una carga larga, la
+siguiente solicitud ya va directa (ZR la reactiva).
+
+## `proxy.json` (en `switch/xuperswitch/`, no se sube a Git)
+
+```json
+{ "proxy": "http://192.168.1.10:8080", "segundos": 90,
+  "paises": ["BR", "US"], "si_falla": "bloquear" }
+```
+
+- `proxy`: `http://IP:puerto` o `socks5h://IP:puerto`, sin usuario ni ruta.
+- `segundos`: 1-600; cuenta desde la verificacion, no desde abrir la app.
+- `paises` (opcional): codigos de 2 letras aceptados como salida. Si el pais
+  detectado no esta, el estado es FALLO. Omitido = cualquier pais.
+- `si_falla` (opcional): `bloquear` (por defecto, sin fuga directa) o `directo`.
+- `verificacion_url` (opcional): URL **HTTPS** que devuelve solo el codigo de
+  pais en texto (por defecto `https://ipinfo.io/country`). Ese servicio de
+  terceros ve la IP de salida del proxy, nada mas: no se envian datos tuyos ni del
+  servicio de TV.
 
 ## Instalacion en Switch
 
-1. Se necesita una Switch con homebrew ya habilitado y hbmenu. Para una
-   instalacion existente del proyecto original, conserva el contenido de
-   `switch/xuperswitch`, especialmente `service.json` y `device_state.json`.
-2. Compila este fork siguiendo [BUILD.md](BUILD.md) o descarga el artefacto de
-   una ejecucion exitosa de la accion «Compilar paquete para Switch» de este
-   repositorio. El artefacto contiene `xuperswitch.nro`, no una VPN ni un ZIP
-   completo de instalacion. Los releases del repositorio original no incluyen
-   este cambio.
-3. Copia el NRO generado en `switch/xuperswitch/xuperswitch.nro` de la SD. Una instalacion
-   nueva tambien necesita los archivos de `packaging/runtime/switch/xuperswitch/`
-   en `switch/xuperswitch/`; vease [INSTALAR.md](INSTALAR.md). Respeta las
-   instrucciones de configuracion del servicio del README original.
-4. Crea `switch/xuperswitch/proxy.json` como se indica abajo. Abre hbmenu con
-   memoria completa manteniendo R al iniciar un juego y abre XuperSwitch.
+1. Switch con homebrew y hbmenu. Conserva `service.json`, `device_state.json` y
+   el resto de `switch/xuperswitch` de tu instalacion actual.
+2. Obten `xuperswitch.nro` de una ejecucion exitosa de la accion
+   «Compilar paquete para Switch» (artefacto) o compilando segun [BUILD.md](BUILD.md).
+   **Hasta que esa accion termine bien y lo pruebes en tu consola, no hay NRO validado.**
+3. Copia el NRO a `switch/xuperswitch/xuperswitch.nro` (una instalacion nueva
+   tambien necesita [packaging/runtime](packaging/runtime/switch/xuperswitch/);
+   ver [INSTALAR.md](INSTALAR.md)).
+4. Copia `proxy.example.json` como `switch/xuperswitch/proxy.json` y ajusta IP,
+   puerto y paises. Abre hbmenu con memoria completa (manten R al abrir un juego).
 
-## Preparar la salida de red
+## Preparar la salida de red (equipo con VPN)
 
-1. En una computadora de confianza en la misma red que la Switch, conecta una
-   VPN con salida en el pais deseado. [PrivadoVPN Free](https://privadovpn.com/free-vpn/)
-   anuncia Brasil y EE. UU. en su plan gratis, sujeto a cuenta, disponibilidad
-   y limites. No se ha probado su estabilidad ni verificado su seguridad en este
-   proyecto. Comprueba en ese equipo la IP y el pais de salida antes de seguir.
-2. Instala Python y [pproxy](https://github.com/qwj/python-proxy) en ese equipo:
-   `python3 -m pip install pproxy`. Inicia un proxy en la interfaz LAN elegida,
-   sustituyendo la IP por la del equipo: `pproxy -l socks5://192.168.1.10:1080`.
-   Con Python 3.14, la version probada de pproxy fallo al crear el bucle de
-   eventos. Si aparece ese error, prueba este comando alternativo:
-   `python3 -c 'import asyncio; asyncio.set_event_loop(asyncio.new_event_loop()); from pproxy.server import main; main()' -l socks5://192.168.1.10:1080`.
-   Permite ese puerto en el firewall solo desde la IP local de la Switch. El
-   proxy no tiene autenticacion: no lo expongas a Internet ni a redes ajenas.
-   Confirma que la VPN permita recibir conexiones desde la LAN y que el trafico
-   saliente del proxy use la VPN; algunos clientes bloquean o excluyen la LAN.
-3. Comprueba desde otro equipo de la LAN, antes de usar la Switch:
-   `curl --noproxy '' --proxy socks5h://192.168.1.10:1080 https://ifconfig.me`.
-   Consulta la geolocalizacion de la IP obtenida. No uses credenciales reales en
-   la prueba. El tramo Switch-proxy no esta cifrado por el proxy; HTTPS protege
-   las solicitudes HTTPS de extremo a extremo, pero el proyecto tambien puede
-   usar HTTP para un resolvedor de CDN. Usa solo una LAN confiable.
-4. Copia [proxy.example.json](proxy.example.json) como `proxy.json` en la carpeta
-   indicada de la SD y cambia la IP y el puerto. Se admiten `socks5h://IP:puerto`
-   y `http://IP:puerto`, sin usuario ni contrasena. `socks5h` delega la
-   resolucion de nombres en el proxy. `segundos` admite 1 a 600; usa 90 para un
-   minuto y medio. El archivo no se incluye en Git por defecto.
-5. Inicia la aplicacion y verifica el resultado con tu propio servicio. ZR puede
-   reactivar el proxy si una operacion posterior lo necesita. Despues detiene
-   pproxy con Ctrl+C cuando ya no lo uses. La VPN externa sigue activa hasta que
-   la desconectes en el equipo donde corre.
+1. En un equipo de confianza de tu LAN conecta una VPN con salida en BR/US. Anota
+   su IP LAN (p. ej. `192.168.1.10`) y la de la Switch (p. ej. `192.168.1.50`).
+   Que haya VPN gratuita utilizable y con el pais deseado **no esta garantizado**:
+   ver [VPN_OPCIONES.md](VPN_OPCIONES.md).
+2. Ejecuta el proxy incluido (solo biblioteca estandar de Python 3.8+, sin
+   `pproxy`, que falla en Python 3.14):
 
-## Validacion pendiente
+   ```sh
+   python3 tools/lan_proxy.py --listen 192.168.1.10:8080 --allow 192.168.1.50 --seconds 600
+   ```
 
-- Compilar el NRO y comprobar arranque, ZR, vencimiento y errores en la consola.
-- Comprobar con servicios de prueba que DNS y salida del proxy pasan por la VPN.
-- Probar inicio, seleccion de canal y reproduccion despues del cambio de ruta.
-- Evaluar si el contenido requiere tambien un transporte por VPN para libmpv.
-- Considerar integracion nativa solo despues de validar esta aproximacion; no se
-  ha integrado ni evaluado [wireguard-nx](https://github.com/UnderwaterOverground/wireguard-nx).
+   Solo atiende a la IP indicada, no acepta `0.0.0.0` y puede cerrarse solo
+   (`--seconds`). No registra destinos. Sin autenticacion: solo LAN de confianza.
+   Comprueba que la VPN no bloquee la LAN y que el trafico del proxy salga por
+   ella (algunos clientes lo excluyen).
+3. Antes de la Switch, desde otro equipo de la LAN:
+   `curl -x http://192.168.1.10:8080 https://ipinfo.io/country` debe mostrar BR o US.
+4. Inicia la app: veras «comprobando salida» y luego «Proxy OK, salida XX». Si ves
+   FALLO, el motivo aparece en la barra.
+5. Al terminar: cierra el proxy (Ctrl+C) y desconecta la VPN en ese equipo.
+
+Alternativa con contenedor (sin probar): [tools/gateway](tools/gateway/docker-compose.yml).
+
+## Pruebas
+
+`make -f Makefile.host test-proxy test-proxy-route` (la segunda necesita Python
+con `cryptography` y libcurl/mbedTLS 2). Cubren, con servidor TLS y proxy locales,
+el reloj y los estados, la verificacion de pais, que un proxy caido no provoque
+conexion directa, el bloqueo/directo/vencido de solicitudes y la lista de IP de
+`lan_proxy.py`. **No hay evidencia en Switch real ni con el proveedor real.**
+
+## Pendiente de validar en consola
+
+Arranque del NRO, ZR, vencimiento durante la carga, TV y VOD tras vencer la
+ventana, y si el proveedor exige la VPN tambien para el video (libmpv no usa el
+proxy; integrar `http-proxy` de mpv o un cliente VPN nativo como
+[wireguard-nx](https://github.com/UnderwaterOverground/wireguard-nx) es trabajo futuro).

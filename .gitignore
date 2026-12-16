@@ -35,3 +35,4 @@ cacert.pem
 !packaging/runtime/switch/xuperswitch/font.ttf
 !packaging/runtime/switch/xuperswitch/cacert.pem
 /dist/
+!tools/gateway/.env.example

@@ -64,6 +64,27 @@ int main(int argc,char** argv){
 #endif
     std::ifstream input(path);xs::Catalog catalog=xs::read_m3u(input);
     std::string status="Conectando...";
+    std::string proxy_probe_url="https://ipinfo.io/country";bool proxy_config_error=false;
+    // Comprueba, en segundo plano, el pais de salida A TRAVES del proxy. El plazo
+    // de uso empieza al verificarse, y hasta entonces las solicitudes se bloquean.
+    auto start_proxy_check=[&]{
+        const unsigned token=xs::temporary_proxy.begin_check();if(token==0)return;
+        std::string ca;
+        {
+#ifdef __SWITCH__
+            std::ifstream cfg("sdmc:/switch/xuperswitch/service.json");
+#else
+            std::ifstream cfg("service.json");
+#endif
+            auto json=nlohmann::json::parse(cfg,nullptr,false);
+            if(json.is_object()&&json.contains("ca_file")&&json["ca_file"].is_string())ca=json["ca_file"].get<std::string>();
+        }
+        std::thread([token,ca,url=proxy_probe_url]{
+            std::string country,error;
+            const bool ok=xs::probe_proxy(xs::temporary_proxy.address(),ca,url,country,error);
+            xs::temporary_proxy.finish_check(token,ok,country,error);
+        }).detach();
+    };
     {
 #ifdef __SWITCH__
         std::ifstream proxy_file("sdmc:/switch/xuperswitch/proxy.json");
@@ -75,9 +96,17 @@ int main(int argc,char** argv){
             if(config.is_object() && config.contains("proxy") && config["proxy"].is_string() &&
                config.contains("segundos") && config["segundos"].is_number_integer()) {
                 const auto duration=config["segundos"].get<long long>();
-                if(duration>=1 && duration<=600 && xs::temporary_proxy.configure(config["proxy"].get<std::string>(),static_cast<int>(duration)))
-                    xs::temporary_proxy.start();
-            }
+                std::vector<std::string> countries;bool countries_ok=true;
+                if(config.contains("paises")){
+                    if(config["paises"].is_array())for(const auto& c:config["paises"]){if(c.is_string())countries.push_back(c.get<std::string>());else countries_ok=false;}
+                    else countries_ok=false;
+                }
+                const bool block=!(config.contains("si_falla")&&config["si_falla"].is_string()&&config["si_falla"].get<std::string>()=="directo");
+                if(config.contains("verificacion_url")&&config["verificacion_url"].is_string())proxy_probe_url=config["verificacion_url"].get<std::string>();
+                if(countries_ok&&duration>=1&&duration<=600&&xs::temporary_proxy.configure(config["proxy"].get<std::string>(),static_cast<int>(duration),countries,block))
+                    start_proxy_check();
+                else proxy_config_error=true;
+            } else proxy_config_error=true;
         }
     }
     if(!input.is_open())status="No se pudo abrir catalog.m3u.";
@@ -130,10 +159,22 @@ int main(int argc,char** argv){
         if(!appletMainLoop())break;
 #endif
         if(view.poll_images())redraw=true;
-        static bool proxy_was_active=false;const bool proxy_active=!xs::temporary_proxy.active_address().empty();
-        if(proxy_active!=proxy_was_active){proxy_was_active=proxy_active;redraw=true;}
-        if(redraw){view.favorite=!catalog.entries.empty()&&saved.contains(catalog.entries[std::min(selected,catalog.entries.size()-1)]);if(donating)view.donation();else view.draw(catalog,selected,(proxy_active?"Proxy activo (VPN externa no verificada) | ":"Proxy inactivo | ")+status,full_memory);redraw=false;}
-        bool up=false,down=false,left=false,right=false,play=false,reload=false,login=autoload,search=false,back=false,next=false,previous=false,toggle_favorite=false,toggle_proxy=false;int nav_action=-1;autoload=false;SDL_Event event;
+        static xs::ProxyState proxy_seen=xs::ProxyState::NotConfigured;static int proxy_seen_left=-1;
+        const xs::ProxyState proxy_state=xs::temporary_proxy.state();const int proxy_left=xs::temporary_proxy.seconds_left();
+        if(proxy_state!=proxy_seen||proxy_left!=proxy_seen_left){proxy_seen=proxy_state;proxy_seen_left=proxy_left;redraw=true;}
+        const bool proxy_checking=proxy_state==xs::ProxyState::Checking;
+        std::string proxy_label;
+        switch(proxy_state){
+            case xs::ProxyState::NotConfigured:proxy_label=proxy_config_error?"proxy.json INVALIDO: proxy no activado | ":"";break;
+            case xs::ProxyState::Configured:proxy_label="Proxy: listo | ";break;
+            case xs::ProxyState::Checking:proxy_label="Proxy: comprobando salida (ZR cancela)... | ";break;
+            case xs::ProxyState::Verified:proxy_label="Proxy OK, salida "+xs::temporary_proxy.country()+", "+std::to_string(proxy_left)+" s | ZR: apagar | ";break;
+            case xs::ProxyState::Failed:proxy_label="Proxy FALLO ("+xs::temporary_proxy.message()+") | ZR: reintentar | ";break;
+            case xs::ProxyState::Expired:proxy_label="Proxy vencido: ahora conexion directa | ZR: reactivar | ";break;
+            case xs::ProxyState::Disabled:proxy_label="Proxy apagado: conexion directa | ZR: activar | ";break;
+        }
+        if(redraw){view.favorite=!catalog.entries.empty()&&saved.contains(catalog.entries[std::min(selected,catalog.entries.size()-1)]);if(donating)view.donation();else view.draw(catalog,selected,proxy_label+status,full_memory);redraw=false;}
+        bool up=false,down=false,left=false,right=false,play=false,reload=false,login=autoload&&!proxy_checking,search=false,back=false,next=false,previous=false,toggle_favorite=false,toggle_proxy=false;int nav_action=-1;if(!proxy_checking)autoload=false;SDL_Event event;
         while(SDL_PollEvent(&event)){
             if(event.type==SDL_QUIT)running=false;
             if(event.type==SDL_WINDOWEVENT)redraw=true;
@@ -176,9 +217,9 @@ int main(int argc,char** argv){
         next|=(buttons&HidNpadButton_R)!=0;previous|=(buttons&HidNpadButton_L)!=0;
 #endif
         if(toggle_proxy){
-            if(!xs::temporary_proxy.active_address().empty()){xs::temporary_proxy.stop();status="Proxy desactivado para nuevas solicitudes.";}
-            else if(xs::temporary_proxy.start())status="Proxy activado temporalmente. Conexion VPN externa no verificada.";
-            else status="Configura proxy.json antes de activar el proxy.";
+            if(!xs::temporary_proxy.configured())status="Sin proxy.json valido: ZR no hace nada.";
+            else if(proxy_state==xs::ProxyState::Verified||proxy_state==xs::ProxyState::Checking){xs::temporary_proxy.stop();status="Proxy desactivado: las nuevas solicitudes van directas.";}
+            else{start_proxy_check();status="Comprobando proxy y pais de salida...";}
             redraw=true;
         }
         if(donating){if(back||play||login){donating=false;redraw=true;}SDL_Delay(10);continue;}

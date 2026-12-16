@@ -46,9 +46,11 @@ static bool request(const std::string& url,const std::string* post,const Json& c
     if(!valid_source(url)||(url.rfind("https://",0)!=0&&!(resolver&&url.rfind("http://",0)==0))){error="El adaptador requiere HTTPS valido.";return false;}
     if(resolver)trace(url.rfind("https://",0)==0?"ranger:transport_https":"ranger:transport_http");
     CURL* curl=curl_easy_init();if(!curl){error="No se pudo iniciar HTTP.";return false;}
-    const std::string proxy=temporary_proxy.active_address();
-    if(!proxy.empty()) {
-        curl_easy_setopt(curl,CURLOPT_PROXY,proxy.c_str());
+    // Nueva solicitud: proxy verificado, bloqueo (sin salida directa) o ruta normal.
+    const ProxyRoute route=temporary_proxy.route();
+    if(route.block){curl_easy_cleanup(curl);error="Proxy no verificado: solicitud bloqueada para no salir directo.";return false;}
+    if(!route.address.empty()) {
+        curl_easy_setopt(curl,CURLOPT_PROXY,route.address.c_str());
         curl_easy_setopt(curl,CURLOPT_NOPROXY,"");
     }
     Buffer response;curl_slist* headers=nullptr;
@@ -105,6 +107,30 @@ static bool request(const std::string& url,const std::string* post,const Json& c
     if(rc!=CURLE_OK){error=response.too_large?"Respuesta demasiado grande.":std::string("Conexion: ")+curl_easy_strerror(rc);return false;}
     if(status!=200){error="Servidor respondio HTTP "+std::to_string(status);return false;}
     body=std::move(response.data);return true;
+}
+bool probe_proxy(const std::string& proxy,const std::string& ca_file,const std::string& url,std::string& country,std::string& error) {
+    // Solo consulta el pais de salida (2 letras); no envia datos del usuario ni del servicio.
+    country.clear();
+    if(url.rfind("https://",0)!=0||url.size()>200||url.find_first_of(" \t\r\n")!=std::string::npos){error="URL de verificacion invalida (se requiere HTTPS).";return false;}
+    CURL* curl=curl_easy_init();if(!curl){error="No se pudo iniciar HTTP.";return false;}
+    Buffer response;
+    curl_easy_setopt(curl,CURLOPT_URL,url.c_str());
+    curl_easy_setopt(curl,CURLOPT_PROXY,proxy.c_str());
+    curl_easy_setopt(curl,CURLOPT_NOPROXY,"");
+    curl_easy_setopt(curl,CURLOPT_CONNECTTIMEOUT,8L);curl_easy_setopt(curl,CURLOPT_TIMEOUT,15L);
+    curl_easy_setopt(curl,CURLOPT_SSL_VERIFYPEER,1L);curl_easy_setopt(curl,CURLOPT_SSL_VERIFYHOST,2L);
+    curl_easy_setopt(curl,CURLOPT_FOLLOWLOCATION,0L);
+    curl_easy_setopt(curl,CURLOPT_MAXFILESIZE,1024L);
+    curl_easy_setopt(curl,CURLOPT_WRITEFUNCTION,append);curl_easy_setopt(curl,CURLOPT_WRITEDATA,&response);
+    if(!ca_file.empty())curl_easy_setopt(curl,CURLOPT_CAINFO,ca_file.c_str());
+    const CURLcode rc=curl_easy_perform(curl);long status=0;curl_easy_getinfo(curl,CURLINFO_RESPONSE_CODE,&status);
+    curl_easy_cleanup(curl);
+    if(rc!=CURLE_OK){error=std::string("Proxy: ")+curl_easy_strerror(rc);return false;}
+    if(status!=200){error="Verificacion: HTTP "+std::to_string(status);return false;}
+    std::string value=response.data;
+    while(!value.empty()&&(value.back()=='\n'||value.back()=='\r'||value.back()==' '))value.pop_back();
+    if(value.size()!=2||value[0]<'A'||value[0]>'Z'||value[1]<'A'||value[1]>'Z'){error="La verificacion no devolvio un codigo de pais.";return false;}
+    country=value;return true;
 }
 LoginAttempt service_login(const std::string& path,const std::string& username,const std::string& password) {
     LoginAttempt out;std::ifstream file(path);

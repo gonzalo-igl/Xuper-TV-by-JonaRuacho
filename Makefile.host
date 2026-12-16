@@ -9,7 +9,7 @@ test-proxy:
 	@mkdir -p build-host
 	$(CXX) $(CXXFLAGS) tests/temporary_proxy_test.cpp -pthread -o build-host/temporary_proxy_test
 	./build-host/temporary_proxy_test
-.PHONY: test test-service test-ranger test-state player clean
+.PHONY: test test-service test-ranger test-state test-proxy-route player clean
 test:
 	@mkdir -p build-host
 	$(CXX) $(CXXFLAGS) source/catalog.cpp tests/catalog_test.cpp -o build-host/catalog_test
@@ -51,3 +51,8 @@ test-installation:
 	@mkdir -p build-host
 	$(CXX) $(CXXFLAGS) tests/installation_test.cpp -o build-host/installation_test
 	./build-host/installation_test
+
+test-proxy-route:
+	@mkdir -p build-host
+	$(CXX) $(CXXFLAGS) $(MBEDTLS_CFLAGS) $(CURL_CFLAGS) source/catalog.cpp source/codec.cpp source/ranger_codec.cpp source/service.cpp source/trace.cpp tests/proxy_probe.cpp $(MBEDTLS_LIBS) $(CURL_LIBS) -o build-host/proxy_probe
+	python3 tests/test_proxy_route.py build-host/proxy_probe

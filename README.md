@@ -1,11 +1,11 @@
 # Xuper TV by JonaRuacho
 
-> **Fork experimental:** incorpora un proxy temporal para las solicitudes del
-> servicio. No incluye VPN, servidor de proxy ni credenciales; tampoco controla
-> la VPN del router. La compilacion y el funcionamiento en Switch requieren
-> validacion. Consulta [PROXY_TEMPORAL.md](PROXY_TEMPORAL.md) para instalacion,
-> configuracion, controles y limitaciones. Los releases del proyecto original
-> no contienen esta modificacion.
+> **Fork experimental:** enruta las nuevas solicitudes del servicio por un proxy
+> de tu red local durante una ventana temporal, tras comprobar el pais de salida
+> real. No incluye cliente VPN, ni credenciales; la VPN corre en otro equipo que
+> tu configuras. Compilacion y funcionamiento en Switch **sin validar**. Lee
+> [PROXY_TEMPORAL.md](PROXY_TEMPORAL.md) y [VPN_OPCIONES.md](VPN_OPCIONES.md). Los
+> releases del proyecto original no contienen esta modificacion.
 
 Cliente homebrew nativo para Nintendo Switch. Proyecto comunitario en C++17,
 libnx, SDL2 y libmpv. Version del codigo: **0.14.1**.
